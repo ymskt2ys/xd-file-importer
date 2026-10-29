@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0; padding: 16px; font: 12px/1.6 -apple-system, "Hiragino Sans", sans-serif;
+    color: var(--figma-color-text, #222); background: var(--figma-color-bg, #fff);
+  }
+  h1 { font-size: 13px; margin: 0 0 12px; }
+  .drop {
+    border: 1px dashed var(--figma-color-border, #bbb); border-radius: 6px; padding: 20px; text-align: center;
+    cursor: pointer;
+  }
+  .drop.over { background: var(--figma-color-bg-hover, #f0f0f0); }
+  .file { margin: 10px 0 6px; font-weight: 600; word-break: break-all; }
+  .tools { display: flex; gap: 8px; margin: 8px 0; }
+  .list { max-height: 210px; overflow: auto; border: 1px solid var(--figma-color-border, #ddd); border-radius: 6px; }
+  .list label { display: flex; gap: 8px; padding: 4px 8px; align-items: center; }
+  .list label:nth-child(odd) { background: var(--figma-color-bg-secondary, #f7f7f7); }
+  .list .size { margin-left: auto; color: var(--figma-color-text-secondary, #888); font-variant-numeric: tabular-nums; }
+  button {
+    font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--figma-color-border, #ccc);
+    background: var(--figma-color-bg, #fff); color: inherit; cursor: pointer;
+  }
+  button.primary { background: var(--figma-color-bg-brand, #0d99ff); color: var(--figma-color-text-onbrand, #fff); border-color: transparent; }
+  button:disabled { opacity: .5; cursor: default; }
+  .status { margin-top: 10px; font-weight: 600; }
+  .log {
+    margin-top: 6px; height: 130px; overflow: auto; white-space: pre-wrap; font: 11px/1.5 ui-monospace, Menlo, monospace;
+    border: 1px solid var(--figma-color-border, #ddd); border-radius: 6px; padding: 6px 8px;
+  }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<h1>XD → Figma 変換</h1>
+
+<div class="drop" id="drop">.xd ファイルをここにドロップ<br>またはクリックして選択</div>
+<input type="file" id="file" accept=".xd" class="hidden">
+
+<div id="pick" class="hidden">
+  <div class="file" id="fname"></div>
+  <div class="tools">
+    <button id="all">すべて選択</button>
+    <button id="none">選択解除</button>
+  </div>
+  <div class="list" id="list"></div>
+  <div class="tools">
+    <button class="primary" id="run">選択したアートボードを変換</button>
+  </div>
+</div>
+
+<div class="status" id="status"></div>
+<div class="log" id="log"></div>
+
+<script>
+/*@include zip.js*/
+</script>
+<script>
+/*@include xd.js*/
+</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const log = (s) => { $('log').textContent += s + '\n'; $('log').scrollTop = 1e9; };
+const status = (s) => { $('status').textContent = s; };
+
+// プラグイン本体との往復
+let reqSeq = 0;
+const pending = new Map();
+window.onmessage = (e) => {
+  const m = e.data.pluginMessage;
+  if (m && pending.has(m.reqId)) { pending.get(m.reqId)(m); pending.delete(m.reqId); }
+};
+function call(type, data, transfer) {
+  const reqId = ++reqSeq;
+  return new Promise((resolve, reject) => {
+    pending.set(reqId, (m) => (m.ok ? resolve(m) : reject(new Error(m.error))));
+    parent.postMessage({ pluginMessage: Object.assign({ type, reqId }, data) }, '*', transfer);
+  });
+}
+
+// Figma が受け付けるのは PNG / JPEG / GIF、最大 4096px。それ以外は Canvas で変換する
+const MAX = 4096;
+function sniff(b) {
+  if (b[0] === 0x89 && b[1] === 0x50) return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8) return 'jpeg';
+  if (b[0] === 0x47 && b[1] === 0x49) return 'gif';
+  if (b[0] === 0x52 && b[1] === 0x49 && b[8] === 0x57) return 'webp';
+  return 'other';
+}
+// JPEG の色成分数 (4 = CMYK)。Figma は CMYK の JPEG を真っ白に表示するので RGB に直す
+function jpegComponents(b) {
+  let i = 2;
+  while (i + 9 < b.length) {
+    if (b[i] !== 0xff) return 0;
+    const mk = b[i + 1];
+    if (mk >= 0xc0 && mk <= 0xcf && mk !== 0xc4 && mk !== 0xc8 && mk !== 0xcc) return b[i + 9];
+    i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+  }
+  return 0;
+}
+async function prepareImage(bytes) {
+  const type = sniff(bytes);
+  const cmyk = type === 'jpeg' && jpegComponents(bytes) === 4;
+  // CMYK は埋め込みプロファイルで変換すると青緑に寄る (K100 → 30,49,53)。
+  // XD はプロファイルを使わず単純に変換している (K100 → 黒) ので、それに合わせる
+  const bmp = await createImageBitmap(new Blob([bytes]), cmyk ? { colorSpaceConversion: 'none' } : undefined);
+  const { width, height } = bmp;
+  if (type !== 'webp' && type !== 'other' && !cmyk && width <= MAX && height <= MAX) { bmp.close(); return { bytes, note: null }; }
+  const s = Math.min(1, MAX / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * s)), h = Math.max(1, Math.round(height * s));
+  const canvas = new OffscreenCanvas(w, h);
+  canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  bmp.close();
+  const out = await canvas.convertToBlob(type === 'jpeg' ? { type: 'image/jpeg', quality: 0.92 } : { type: 'image/png' });
+  const note = (cmyk ? 'CMYK → RGB に変換' : '') + (cmyk && s < 1 ? '、' : '') +
+    (s < 1 ? `${width}×${height} → ${w}×${h} に縮小` : cmyk ? '' : `${type.toUpperCase()} → ${type === 'jpeg' ? 'JPEG' : 'PNG'} に変換`);
+  return { bytes: new Uint8Array(await out.arrayBuffer()), note };
+}
+
+let doc = null, fileName = '';
+async function openFile(file) {
+  $('log').textContent = '';
+  status('読み込み中…');
+  try {
+    doc = await XDDocument.open(file);
+  } catch (e) {
+    status('読み込めませんでした');
+    log(String(e.message || e));
+    log('クラウドドキュメント (.xdc / 共有リンク) は読めません。XD で「ローカルドキュメントとして保存」した .xd を使ってください。');
+    return;
+  }
+  fileName = file.name;
+  $('fname').textContent = `${file.name}  (${(file.size / 1048576).toFixed(1)} MB)`;
+  $('list').innerHTML = '';
+  for (const ab of doc.artboards) {
+    const l = document.createElement('label');
+    l.innerHTML = '<input type="checkbox" checked> <span></span><span class="size"></span>';
+    l.querySelector('input').value = ab.id;
+    l.querySelector('span').textContent = ab.name;
+    l.querySelector('.size').textContent = `${ab.w}×${ab.h}`;
+    $('list').appendChild(l);
+  }
+  $('pick').classList.remove('hidden');
+  status(`${doc.artboards.length} 個のアートボード`);
+}
+
+async function run() {
+  const ids = [...$('list').querySelectorAll('input:checked')].map((i) => i.value);
+  if (!ids.length) { status('アートボードを選んでください'); return; }
+  $('run').disabled = true;
+  try {
+    status('解析中…');
+    const jobs = [];
+    const fonts = new Map();
+    for (const id of ids) {
+      const r = doc.convertArtboard(id);
+      jobs.push({ ab: doc.artboards.find((a) => a.id === id), r });
+      for (const [k, v] of r.fonts) fonts.set(k, v);
+      for (const [k, v] of r.warnings) log(`[${r.ir.name}] ${k} ×${v}`);
+    }
+
+    status('フォントを準備中…');
+    const start = await call('start', { fonts: [...fonts.values()] });
+    for (const m of start.missing) log(`フォントなし: ${m.want} → ${m.use} で代用`);
+
+    const minX = Math.min(...jobs.map((j) => j.ab.x)), minY = Math.min(...jobs.map((j) => j.ab.y));
+    const sent = new Set();
+    let n = 0, errCount = 0;
+    for (const { ab, r } of jobs) {
+      n++;
+      let i = 0;
+      for (const uid of r.images) {
+        i++;
+        if (sent.has(uid)) continue;
+        status(`[${n}/${jobs.length}] ${ab.name}: 画像 ${i}/${r.images.size}`);
+        try {
+          const raw = await doc.readResource(uid);
+          const img = await prepareImage(raw);
+          if (img.note) log(`画像 ${uid.slice(0, 8)}: ${img.note}`);
+          await call('image', { uid, bytes: img.bytes });
+        } catch (e) {
+          log(`画像 ${uid.slice(0, 8)} を読めません: ${e.message || e}`);
+        }
+        sent.add(uid);
+      }
+      status(`[${n}/${jobs.length}] ${ab.name}: レイヤーを作成中…`);
+      const res = await call('artboard', { ir: r.ir, x: start.originX + (ab.x - minX), y: ab.y - minY });
+      for (const e of res.errors) log(`[${ab.name}] 作成エラー: ${e}`);
+      errCount += res.errors.length;
+    }
+    await call('done', { fileName });
+    status(`完了: ${jobs.length} アートボード` + (errCount ? ` (作成エラー ${errCount} 件)` : ''));
+  } catch (e) {
+    status('エラーで中断しました');
+    log(String(e.stack || e.message || e));
+  } finally {
+    $('run').disabled = false;
+  }
+}
+
+$('drop').onclick = () => $('file').click();
+$('file').onchange = (e) => e.target.files[0] && openFile(e.target.files[0]);
+$('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = (e) => {
+  e.preventDefault(); $('drop').classList.remove('over');
+  const f = e.dataTransfer.files[0];
+  if (f) openFile(f);
+};
+$('all').onclick = () => $('list').querySelectorAll('input').forEach((i) => (i.checked = true));
+$('none').onclick = () => $('list').querySelectorAll('input').forEach((i) => (i.checked = false));
+$('run').onclick = run;
+</script>
+</body>
+</html>
