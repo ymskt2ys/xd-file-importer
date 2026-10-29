@@ -194,7 +194,7 @@
     let i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0, lcx = 0, lcy = 0, lq = null, prev = '';
     const num = () => parseFloat(tok[i++]);
     while (i < tok.length) {
-      if (/[a-zA-Z]/.test(tok[i])) cmd = tok[i++];
+      if (/^[a-zA-Z]$/.test(tok[i])) cmd = tok[i++];
       const rel = cmd === cmd.toLowerCase();
       const C = cmd.toUpperCase();
       const ox = rel ? x : 0, oy = rel ? y : 0;
@@ -202,7 +202,7 @@
         out.push(['Z']); x = sx; y = sy; prev = 'Z';
         continue;
       }
-      if (i >= tok.length || /[a-zA-Z]/.test(tok[i])) { prev = C; continue; }
+      if (i >= tok.length || /^[a-zA-Z]$/.test(tok[i])) { prev = C; continue; }
       if (C === 'M') {
         x = ox + num(); y = oy + num(); sx = x; sy = y; out.push(['M', x, y]);
         cmd = rel ? 'l' : 'L';
