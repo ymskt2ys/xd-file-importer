@@ -9,6 +9,10 @@ let errors = [];
 let created = [];
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[\s\-_]/g, '');
+// メーカー名の接頭辞を外す。XD と Mac で付け方が違うことがある (例: "TsukuAntiqueSMinStd" と "FOT-TsukuAntiqueSMin Std")
+const bare = (k) => k.replace(/^(fot|aotf|apotf)(?=[a-z])/, '');
+// 明朝・セリフ系か (代用先を明朝にするため)
+const isSerif = (k) => /min|serif|明朝/.test(k);
 
 function weightOf(style) {
   const s = norm(style);
@@ -64,21 +68,28 @@ async function setupFonts(list) {
     if (!families.has(k)) families.set(k, { family: f.fontName.family, fonts: [] });
     families.get(k).fonts.push(f.fontName);
   }
-  const fallbackFam = families.get('notosansjp') || families.get('hiraginosans') || families.get('inter');
+  const bareFamilies = new Map();
+  for (const [k, v] of families) if (!bareFamilies.has(bare(k))) bareFamilies.set(bare(k), v);
+  const sansFam = families.get('notosansjp') || families.get('hiraginosans') || families.get('inter');
+  const serifFam = families.get('notoserifjp') || families.get('hiraginominchopron') || sansFam;
 
   fontMap = new Map();
   const missing = [];
   for (const f of list) {
     const key = f.family + '\u0000' + f.style;
-    let fam = families.get(norm(f.family));
-    // PostScript 名からも探す (例: "NotoSansJP-Bold" → "Noto Sans JP")
-    if (!fam && f.ps) fam = families.get(norm(f.ps.split('-')[0]));
+    // ファミリー名 → PostScript 名 (例: "NotoSansJP-Bold" → "Noto Sans JP") → 接頭辞を外した名前、の順に探す
+    const names = [norm(f.family)];
+    if (f.ps) names.push(norm(f.ps.split('-')[0]));
+    let fam = null;
+    for (const n of names) fam = fam || families.get(n);
+    for (const n of names) fam = fam || bareFamilies.get(bare(n));
     let font = null, exact = false;
     if (fam) {
       font = fam.fonts.find((x) => norm(x.style) === norm(f.style)) || null;
       exact = !!font;
       if (!font) font = closestStyle(fam, f.style);
     }
+    const fallbackFam = names.some(isSerif) ? serifFam : sansFam;
     if (!font && fallbackFam) font = closestStyle(fallbackFam, f.style);
     if (!font) font = { family: 'Inter', style: 'Regular' };
     if (!exact) missing.push({ want: f.family + ' ' + f.style, use: font.family + ' ' + font.style });
@@ -166,12 +177,23 @@ async function loadStyles() {
 
 async function styleFor(r, ir) {
   const name = styleName(r, ir);
+  const f = fontMap.get(r.family + '\u0000' + r.style);
+  const describe = () => 'XD の指定: ' + r.family + ' ' + r.style + ' / ' + num(r.size) + 'px / 行間 ' + (ir.lh ? num(ir.lh) + 'px' : '自動') +
+    (r.ls ? ' / 字間 ' + num(r.ls * 10) : '') + '\n' +
+    'Figma の表示: ' + f.font.family + ' ' + f.font.style + (f.exact ? '' : ' (代用)');
   const have = styles.get(name);
   if (have) {
-    await figma.loadFontAsync(have.fontName);
+    // 前回は代用だったフォントが今回は見つかった: スタイルを本物のフォントに直す (前回のフレームも直る)。
+    // 今回も見つからないときは触らない (手で差し替えたフォントを上書きしない)
+    const hf = have.fontName;
+    if (f.exact && (hf.family !== f.font.family || hf.style !== f.font.style)) {
+      have.fontName = f.font;
+      have.description = describe();
+    } else {
+      await figma.loadFontAsync(hf);
+    }
     return have;
   }
-  const f = fontMap.get(r.family + '\u0000' + r.style);
   const s = figma.createTextStyle();
   s.name = name;
   s.fontName = f.font;
@@ -182,9 +204,7 @@ async function styleFor(r, ir) {
   else if (r.strike) s.textDecoration = 'STRIKETHROUGH';
   if (r.textCase) s.textCase = r.textCase;
   if (ir.paraSpacing) s.paragraphSpacing = ir.paraSpacing;
-  s.description = 'XD の指定: ' + r.family + ' ' + r.style + ' / ' + num(r.size) + 'px / 行間 ' + (ir.lh ? num(ir.lh) + 'px' : '自動') +
-    (r.ls ? ' / 字間 ' + num(r.ls * 10) : '') + '\n' +
-    'Figma の表示: ' + f.font.family + ' ' + f.font.style + (f.exact ? '' : ' (代用)');
+  s.description = describe();
   styles.set(name, s);
   return s;
 }
