@@ -289,6 +289,7 @@ async function build(ir, parent) {
     node = figma.createVector();
     parent.appendChild(node);
     node.vectorPaths = [{ windingRule: ir.winding, data: ir.path }];
+    if (ir.corner) node.cornerRadius = ir.corner;
   } else {
     return null;
   }

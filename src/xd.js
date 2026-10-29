@@ -517,7 +517,7 @@
     shape(n, m, common, ctx) {
       const sh = n.shape || {};
       const st = n.style || {};
-      let segs = null, box;
+      let segs = null, box, corner = 0;
       const finish = (o) => Object.assign(o, common, {
         fills: applyBgBlur(paints(st.fill, box, ctx), st),
         stroke: stroke(st, box, ctx),
@@ -549,7 +549,8 @@
         const pts = sh.points || [];
         segs = pts.map((p, i) => [i ? 'L' : 'M', p.x, p.y]);
         if (segs.length) segs.push(['Z']);
-        if (sh['uxdesign#cornerRadius']) ctx.warn('多角形の角丸は未対応 (角なしで変換)');
+        // 角丸は全頂点に同じ値。Figma のベクターの cornerRadius で角を丸める
+        corner = sh['uxdesign#cornerRadius'] || 0;
       } else {
         ctx.warn('未対応の図形 ' + sh.type);
         return null;
@@ -562,6 +563,7 @@
       if (!isRigid(m)) {
         segs = mapSegs(segs, (x, y) => [m[0] * x + m[2] * y, m[1] * x + m[3] * y]);
         local = [1, 0, 0, 1, m[4], m[5]];
+        corner *= Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
       }
       const bb = bounds(segs);
       const moved = mapSegs(segs, (x, y) => [x - bb.x, y - bb.y]);
@@ -571,6 +573,7 @@
         t: 'vector', m: mul(local, T(bb.x, bb.y)), w: bb.w, h: bb.h,
         path: pathString(moved),
         winding: sh.winding === 'evenodd' ? 'EVENODD' : 'NONZERO',
+        ...(corner ? { corner } : {}),
       }, common, {
         fills: applyBgBlur(paints(st.fill, pbox, ctx), st),
         stroke: stroke(st, pbox, ctx),
