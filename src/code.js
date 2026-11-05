@@ -330,13 +330,16 @@ async function safeBuild(ir, parent) {
 
 async function buildArtboard(ir, x, y) {
   const frame = figma.createFrame();
-  figma.currentPage.appendChild(frame);
+  // アートボード外の枠はアートボードと重なる範囲に広がるので、一番下に置いてアートボードのクリックを邪魔しない
+  if (ir.loose) figma.currentPage.insertChild(0, frame);
+  else figma.currentPage.appendChild(frame);
   frame.name = ir.name;
   frame.resize(Math.max(1, ir.w), Math.max(1, ir.h));
   frame.x = x;
   frame.y = y;
   frame.fills = toPaints(ir.fills);
-  frame.clipsContent = true;
+  // アートボード外の要素は塗りなし・はみ出しを隠さない枠にまとめる
+  frame.clipsContent = !ir.loose;
   for (const c of ir.children) await safeBuild(c, frame);
   created.push(frame);
   return frame;

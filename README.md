@@ -11,7 +11,7 @@ Figma のコンポーネントにはせず、普通のグループに展開す�
 1. Figma デスクトップアプリで、メニューの **Plugins → Development → Import plugin from manifest…** を選ぶ
 2. このフォルダの `manifest.json` を選ぶ (最初の 1 回だけ)
 3. 変換先の Figma ファイルを開き、**Plugins → Development → XD to Figma (local)** を実行
-4. `.xd` をドロップして、変換するアートボードを選び「変換」
+4. `.xd` をドロップして、変換するアートボードを選び「変換」。一覧の最後の「アートボード外」は、アートボードの外に置いた指示書きや素材
 5. 既存の内容の右側にアートボードが並び、その右に「XD フォント一覧」の表ができる。ログに代用したフォントや縮小した画像が出る
 
 ## フォントの扱い
@@ -54,6 +54,7 @@ XD と Mac で名前の書き方が違っても (例: `TsukuAntiqueSMinStd` と 
 | XD | Figma |
 |---|---|
 | アートボード | フレーム (はみ出しを隠す) |
+| アートボード外の要素 (指示書き・差し替え用の素材など) | 「アートボード外」フレーム (塗りなし・はみ出しを隠さない・一番下)。XD と同じ位置関係で並ぶ |
 | 長方形 (角丸ごと) / 楕円 / 線 | 長方形 / 楕円 / ライン |
 | パス / 合体・型抜きなどのブーリアン / 多角形 | ベクター (ブーリアンは計算済みの形、多角形の角丸は cornerRadius) |
 | テキスト (ポイント / 自動高さ / エリア) | テキスト (幅の自動調整を対応させる) |
@@ -97,7 +98,7 @@ node test/inspect.mjs ~/path/to/file.xd
 
 ## しくみのメモ
 
-- `.xd` は ZIP。`manifest` にアートボード一覧、`artwork/artboard-*/graphics/graphicContent.agc` に各アートボードの JSON、`resources/graphics/graphicContent.agc` にコンポーネント定義とアートボード座標、`resources/<uid>` に画像が入っている。
+- `.xd` は ZIP。`manifest` にアートボード一覧、`artwork/artboard-*/graphics/graphicContent.agc` に各アートボードの JSON、`resources/graphics/graphicContent.agc` にコンポーネント定義とアートボード座標、`resources/<uid>` に画像が入っている。アートボードの外に置いた要素は `artwork/pasteboard/graphics/graphicContent.agc` にドキュメント座標のまま入っているので、中身の外接矩形を 1 枚の疑似アートボードとして扱う。
 - コンポーネントのインスタンスは `syncRef` (元の部品の ID を指す参照) で書かれている。元の部品をたどり、インスタンス側の上書きを重ねて展開する。
 - テキストは XD 側に「1 行目のベースラインの位置」がある。Figma 側はフォントごとに「H」のベースライン位置を測り、テキストの箱の上端を逆算してそろえる。
 - 画像の位置: `cover` は短辺合わせの拡大、`fill` は引き伸ばし。`scale` / `offsetX` / `offsetY` は中央配置からの拡大とずれ (図形サイズに対する割合)。

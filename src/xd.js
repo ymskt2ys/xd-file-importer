@@ -23,6 +23,17 @@
   function apply(m, x, y) {
     return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
   }
+  // 中間データの外接矩形 (おおよそ。グループは子の和、それ以外は箱の 4 隅)
+  function irBounds(n, b) {
+    if (n.children) { for (const c of n.children) irBounds(c, b); return; }
+    if (!n.m) return;
+    for (const [x, y] of [[0, 0], [n.w || 0, 0], [0, n.h || 0], [n.w || 0, n.h || 0]]) {
+      const p = apply(n.m, x, y);
+      if (p[0] < b.x0) b.x0 = p[0]; if (p[1] < b.y0) b.y0 = p[1];
+      if (p[0] > b.x1) b.x1 = p[0]; if (p[1] > b.y1) b.y1 = p[1];
+    }
+  }
+  const PASTEBOARD = 'pasteboard';
   // 回転＋平行移動だけ (拡大縮小・反転・せん断なし) か
   function isRigid(m) {
     const e = 1e-3;
@@ -397,12 +408,13 @@
       const artwork = (doc.manifest.children || []).find((c) => c.path === 'artwork') || { children: [] };
       doc.artboards = [];
       doc.agc = new Map();
+      let pasteboard = null;
       for (const c of artwork.children) {
         const file = 'artwork/' + c.path + '/graphics/graphicContent.agc';
         if (!zip.has(file)) continue;
         const json = await zip.readJSON(file);
         doc.indexNode(json);
-        if (c.path === 'pasteboard') continue;
+        if (c.path === 'pasteboard') { pasteboard = json; continue; }
         const id = c.path.replace(/^artboard-/, '');
         const ab = (doc.res.artboards || {})[id] || {};
         const b = c['uxdesign#bounds'] || {};
@@ -412,6 +424,21 @@
           x: ab.x != null ? ab.x : (b.x || 0), y: ab.y != null ? ab.y : (b.y || 0),
           w: ab.width || b.width || 0, h: ab.height || b.height || 0,
         });
+      }
+      // アートボードの外に置いた要素 (指示書き・差し替え用の素材など)。ドキュメント座標のまま入っている。
+      // 中身の外接矩形を 1 枚の疑似アートボードにして、アートボードと同じ位置関係で並べる
+      if (pasteboard && (pasteboard.children || []).length) {
+        const ctx = { images: new Set(), fonts: new Map(), stats: {}, warn: () => {} };
+        const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+        for (const c of pasteboard.children) { const ir = doc.convert(c, ID, ctx); if (ir) irBounds(ir, b); }
+        if (b.x0 < b.x1 || b.y0 < b.y1) {
+          doc.agc.set(PASTEBOARD, pasteboard);
+          doc.artboards.push({
+            id: PASTEBOARD, name: 'アートボード外', loose: true,
+            x: Math.floor(b.x0), y: Math.floor(b.y0),
+            w: Math.ceil(b.x1 - Math.floor(b.x0)), h: Math.ceil(b.y1 - Math.floor(b.y0)),
+          });
+        }
       }
       return doc;
     }
@@ -460,14 +487,14 @@
         warn: (msg) => warnings.set(msg, (warnings.get(msg) || 0) + 1),
       };
       const base = T(-ab.x, -ab.y);
-      const children = ((node.artboard || {}).children || [])
+      const children = ((ab.loose ? json : node.artboard || {}).children || [])
         .map((c) => this.convert(c, base, ctx))
         .filter(Boolean);
       const box = { x: 0, y: 0, w: ab.w, h: ab.h };
       return {
         ir: {
-          t: 'frame', name: ab.name, w: ab.w, h: ab.h,
-          fills: paints((node.style || {}).fill, box, ctx),
+          t: 'frame', name: ab.name, w: ab.w, h: ab.h, loose: !!ab.loose,
+          fills: ab.loose ? [] : paints((node.style || {}).fill, box, ctx),
           children,
         },
         images: ctx.images,
