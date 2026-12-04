@@ -1,18 +1,26 @@
-# XD to Figma (local)
+# XD File Importer
 
-Adobe XD の `.xd` を、Adobe CC なしで Figma のレイヤーに変換する Figma プラグイン。
+Adobe XD の `.xd` を、Adobe CC なしで Figma のレイヤーに変換する Figma プラグイン。無料・回数制限なし。
 変換はすべて手元の Figma の中で行う。ファイルを外部に送らない (`networkAccess: none`)。
 
 用途は **コーディングの参照用**。見た目は XD に合わせるが、XD のコンポーネントやリピートグリッドは
 Figma のコンポーネントにはせず、普通のグループに展開する。
 
+Adobe Inc. とは関係のない、個人が作った非公式のプラグイン。Adobe と XD は Adobe Inc. の商標。
+
 ## 使い方
 
-1. Figma デスクトップアプリで、メニューの **Plugins → Development → Import plugin from manifest…** を選ぶ
-2. このフォルダの `manifest.json` を選ぶ (最初の 1 回だけ)
-3. 変換先の Figma ファイルを開き、**Plugins → Development → XD to Figma (local)** を実行
-4. `.xd` をドロップして、変換するアートボードを選び「変換」。一覧の最後の「アートボード外」は、アートボードの外に置いた指示書きや素材
-5. 既存の内容の右側にアートボードが並び、その右に「XD フォント一覧」の表ができる。ログに代用したフォントや縮小した画像が出る
+1. Figma Community で「XD File Importer」を開き、変換先のファイルで実行する
+   (または Figma の **Actions → Plugins** で「XD File Importer」を検索)
+2. `.xd` をドロップして、変換するアートボードを選び「変換」。一覧の最後の「アートボード外」は、アートボードの外に置いた指示書きや素材
+3. 既存の内容の右側にアートボードが並び、その右に「XD フォント一覧」の表ができる。ログに代用したフォントや縮小した画像が出る
+
+### 開発版として読み込む
+
+1. `node build.mjs` で `dist/` を作る (`dist/` はリポジトリに含めていない)
+2. Figma デスクトップアプリで、メニューの **Plugins → Development → Import plugin from manifest…** を選ぶ
+3. このフォルダの `manifest.json` を選ぶ (最初の 1 回だけ)
+4. 変換先の Figma ファイルを開き、**Plugins → Development → XD File Importer** を実行
 
 ## フォントの扱い
 

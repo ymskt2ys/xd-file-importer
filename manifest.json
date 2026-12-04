@@ -1,5 +1,5 @@
 {
-  "name": "XD to Figma (local)",
+  "name": "XD File Importer",
   "id": "subtonic-xd-to-figma-local",
   "api": "1.0.0",
   "main": "dist/code.js",
