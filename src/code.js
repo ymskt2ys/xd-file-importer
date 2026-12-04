@@ -400,7 +400,7 @@ async function buildFontTable(fileName) {
   table.cornerRadius = 8;
   table.appendChild(text('XD フォント一覧', { bold: true, size: 22 }));
   const sub = text(fileName + '\nテキストを選ぶと、右パネルのテキストスタイル名 (XD/…) で XD の指定がわかります。\n' +
-    '「代用」のフォントは、Mac に入れて Figma を再起動し、XD/… のスタイルのフォントを差し替えると全体が直ります。', { color: GRAY, width: 1100 });
+    '「代用」のフォントは、パソコンに入れて Figma を再起動し、XD/… のスタイルのフォントを差し替えると全体が直ります。', { color: GRAY, width: 1100 });
   sub.lineHeight = { unit: 'PERCENT', value: 160 };
   table.appendChild(sub);
   const gap = figma.createFrame();
