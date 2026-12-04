@@ -95,6 +95,7 @@ build.mjs          src/ → dist/ (UI に JS を埋め込む)
 dist/              Figma が読むファイル (build.mjs で生成)
 test/inspect.mjs   Node で .xd を読み、変換の統計と警告を出す (Figma 不要)
 test/snippet.mjs   開発用: 1 アートボード分を Figma MCP で試すスクリプトにする
+docs/community-listing.md  Figma Community の公開フォームに貼る文面の下書き
 ```
 
 `src/` を直したら `node build.mjs` を実行し、Figma でプラグインを再実行する。
